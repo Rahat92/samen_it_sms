@@ -1,4 +1,4 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 
 import Redis from "ioredis";
 import { prisma } from "./prisma.mjs";

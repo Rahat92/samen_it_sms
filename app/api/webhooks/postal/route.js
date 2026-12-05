@@ -1,45 +1,33 @@
 import { prisma } from "@/lib/prisma";
+import { redis } from "@/lib/redis";
 
 export async function POST(request) {
-//   const secret = new URL(request.url).searchParams.get("secret");
-//   if (secret !== process.env.POSTAL_WEBHOOK_SECRET) {
-//     return Response.json({ error: "Unauthorized" }, { status: 401 });
-//   }
-
   try {
     const body = await request.json();
-    const p = body.payload ?? {};
-    const m = p.message ?? {};
 
-    const data = {
-      uuid: body.uuid,
-      event: body.event,
-      occurredAt: new Date((body.timestamp ?? p.timestamp) * 1000),
-      postalMsgId: m.id ?? null,
-      token: m.token ?? null,
-      direction: m.direction ?? null,
-      messageId: m.message_id ?? null,
-      toAddress: m.to ?? null,
-      fromAddress: m.from ?? null,
-      subject: m.subject ?? null,
-      status: p.status ?? null,
-      details: p.details ?? null,
-      output: p.output ?? null,
-      sentWithSsl: p.sent_with_ssl ?? null,
-      durationSec: p.time ?? null,
-      payload: body,
-    };
+    if (!body.uuid) {
+      return Response.json(
+        { error: "Missing event UUID" },
+        { status: 400 }
+      );
+    }
 
-    await prisma.mailEvent.upsert({
-      where: { uuid: body.uuid },
-      create: data,
-      update: {},
-    });
+    await redis.xadd(
+      "mail-events",
+      "*",
+      "event",
+      JSON.stringify(body)
+    );
 
-    return Response.json({ ok: true });
+    return Response.json({ ok: true }, { status: 202 });
+
   } catch (error) {
-    console.error(error);
-    return Response.json({ error: "Failed to save event" }, { status: 500 });
+    console.error("Email webhook error:", error);
+
+    return Response.json(
+      { error: "Failed to queue event" },
+      { status: 500 }
+    );
   }
 }
 

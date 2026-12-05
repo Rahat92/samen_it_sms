@@ -1,7 +1,7 @@
 
 import dotenv from "dotenv";
 import Redis from "ioredis";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "../lib/prisma";
 import os from "node:os";
 
 // Load production environment variables

@@ -7,7 +7,6 @@ import os from "node:os";
 // Load production environment variables
 dotenv.config();
 
-const prisma = new PrismaClient();
 
 const redis = new Redis(process.env.REDIS_URL, {
   maxRetriesPerRequest: null,

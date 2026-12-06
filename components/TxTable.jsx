@@ -2,13 +2,13 @@
 
 import Pill from "./Pill";
 import { useDashboard } from "./DashboardProvider";
-import { CATS } from "@/lib/sample-data";
-import { formatDateTime, stamp } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
+import { buildEventParams } from "@/lib/event-params";
 import { useEffect, useState } from "react";
 import axios from "axios";
 
 export default function TxTable({ limit, status, compact = false, q, currentUser, tenant }) {
-  const { openEvent, setRows, range, selectedId, setTotal, customRange } = useDashboard();
+  const { openEvent, setRows, range, setTotal, customRange } = useDashboard();
   const [filteredRows, setFilteredRows] = useState([]);
   // Start as "loading" so the empty message never flashes before the first fetch
   const [loadingRows, setLoadingRows] = useState(true);
@@ -30,20 +30,8 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
       setLoadingRows(true);
       setError(null);
       try {
-        const params = {
-          limit,
-          status: !status || status === "All" ? "" : status,
-          tenant:
-            currentUser.role === "USER"
-              ? currentUser.domain
-              : tenant === "all"
-                ? ""
-                : tenant,
-          timeFrom: !range.from ? range : "",
-          from: customRange.from,
-          to: customRange.to,
-          q: query,
-        };
+        // Shared with the CSV/PDF export so both always ask for the same rows
+        const params = buildEventParams({ currentUser, tenant, range, customRange, status, q: query, limit });
 
         const { data } = await axios.get("/api/events", {
           params,

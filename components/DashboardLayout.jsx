@@ -2,14 +2,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 // import { signOut } from "next-auth/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "./Drawer";
 import HeaderFilters from "./HeaderFilters";
 import UserMenu from "./Usermenu";
 import { useDashboard } from "./DashboardProvider";
 
-
 const ROLES = { ADMIN: "ADMIN", USER: "USER" };
+
+// Where the collapsed/expanded choice is remembered between visits
+const COLLAPSE_KEY = "dashboard:sidebar-collapsed";
 
 const DEFAULT_NAV = [
     // everyone
@@ -103,9 +105,24 @@ const ICONS = {
             <path d="M9 17v-2M12 17v-5M15 17v-3" />
         </>
     ),
+    panelClose: (
+        <>
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M9 4v16" />
+            <path d="m16 10-2 2 2 2" />
+        </>
+    ),
+    panelOpen: (
+        <>
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M9 4v16" />
+            <path d="m14 10 2 2-2 2" />
+        </>
+    ),
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
     close: <path d="M6 6l12 12M18 6 6 18" />,
     chevron: <path d="m6 9 6 6 6-6" />,
+    chevronRight: <path d="m9 6 6 6-6 6" />,
 };
 
 function Icon({ name, className = "h-[18px] w-[18px]" }) {
@@ -150,6 +167,10 @@ function filterNavByRole(items, role) {
     }, []);
 }
 
+// Ignore keyboard shortcuts while the user is typing
+const isTypingTarget = (el) =>
+    el?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el?.tagName);
+
 function Avatar({ user, className = "h-9 w-9 text-xs" }) {
     return (
         <span
@@ -164,13 +185,13 @@ function Avatar({ user, className = "h-9 w-9 text-xs" }) {
     );
 }
 
-function Brand() {
+function Brand({ collapsed = false }) {
     return (
         <div className="flex items-center gap-2.5 text-base font-bold tracking-[-0.01em] text-[var(--side-on)]">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--accent)] text-[var(--accent-ink)]">
+            <span className="grid h-8 w-8 flex-none place-items-center rounded-lg bg-[var(--accent)] text-[var(--accent-ink)]">
                 <Icon name="mail" />
             </span>
-            <span>Mail Dashboard</span>
+            <span className={collapsed ? "sr-only" : "truncate"}>Mail Dashboard</span>
         </div>
     );
 }
@@ -181,13 +202,22 @@ function Badge({ value, tone }) {
         <span
             className={
                 "mono rounded-full px-2 py-px text-[11px] font-medium " +
-                (tone === "muted"
-                    ? "bg-[#c2342b] text-white"
-                    : "bg-[var(--bad)] text-white")
+                (tone === "muted" ? "bg-[#c2342b] text-white" : "bg-[var(--bad)] text-white")
             }
         >
             {value}
         </span>
+    );
+}
+
+// Small dot on an icon when the rail is collapsed and there is something to act on
+function BadgeDot({ show }) {
+    if (!show) return null;
+    return (
+        <span
+            aria-hidden="true"
+            className="absolute right-[18px] top-1.5 h-2 w-2 rounded-full bg-[var(--bad)] ring-2 ring-[var(--side-bg)]"
+        />
     );
 }
 
@@ -224,22 +254,135 @@ function useBlocklistCount(pathname) {
     return counts;
 }
 
+/* ───────────────────── Collapse state hook ───────────────────── */
+
+// Remembers the choice in localStorage and toggles with Ctrl/⌘ + B.
+// `ready` turns on width transitions only after the saved state is applied,
+// so the sidebar doesn't visibly animate on first load.
+function useSidebarCollapse() {
+    const [collapsed, setCollapsed] = useState(false);
+    const [ready, setReady] = useState(false);
+
+    useEffect(() => {
+        try {
+            setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1");
+        } catch {
+            /* storage unavailable: stay expanded */
+        }
+        const id = requestAnimationFrame(() => setReady(true));
+        return () => cancelAnimationFrame(id);
+    }, []);
+
+    const toggle = useCallback(() => {
+        setCollapsed((c) => {
+            const next = !c;
+            try {
+                localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+            } catch {
+                /* ignore */
+            }
+            return next;
+        });
+    }, []);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !isTypingTarget(e.target)) {
+                e.preventDefault();
+                toggle();
+            }
+        };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [toggle]);
+
+    return { collapsed, ready, toggle };
+}
+
 /* ───────────────────────── Sidebar content ───────────────────────── */
 
-function SidebarContent({ navItems, pathname, user, onClose }) {
+function SidebarContent({ navItems, pathname, user, onClose, collapsed = false, onToggleCollapse }) {
     const [openGroups, setOpenGroups] = useState({});
+    const [tip, setTip] = useState(null); // { label, top, left }
+    const [flyout, setFlyout] = useState(null); // { label, top, left }
+    const flyoutRef = useRef(null);
 
     const isGroupActive = (item) => item.children?.some((c) => isActive(pathname, c.href));
     // An explicit toggle wins; otherwise open exactly when a child is active
     const isGroupOpen = (item) => openGroups[item.label] ?? isGroupActive(item);
-    const toggleGroup = (label, current) =>
-        setOpenGroups((s) => ({ ...s, [label]: !current }));
+    const toggleGroup = (label, current) => setOpenGroups((s) => ({ ...s, [label]: !current }));
+
+    // Tooltips and flyouts use fixed positioning so the nav's scroll area can't clip them
+    const anchor = (el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, mid: r.top + r.height / 2, left: r.right + 10 };
+    };
+    const showTip = (e, label) => {
+        if (!collapsed) return;
+        const a = anchor(e.currentTarget);
+        setTip({ label, top: a.mid, left: a.left });
+    };
+    const hideTip = () => setTip(null);
+    const tipProps = (label) => ({
+        onMouseEnter: (e) => showTip(e, label),
+        onMouseLeave: hideTip,
+        onFocus: (e) => showTip(e, label),
+        onBlur: hideTip,
+    });
+
+    const toggleFlyout = (e, item) => {
+        hideTip();
+        if (flyout?.label === item.label) return setFlyout(null);
+        const a = anchor(e.currentTarget);
+        setFlyout({ label: item.label, top: a.top, left: a.left });
+    };
+
+    // Reset floating UI whenever the mode or route changes
+    useEffect(() => {
+        setTip(null);
+        setFlyout(null);
+    }, [collapsed, pathname]);
+
+    // Flyout: close on outside click, Escape, scroll or resize
+    useEffect(() => {
+        if (!flyout) return;
+        const close = () => setFlyout(null);
+        const onDown = (e) => {
+            if (flyoutRef.current?.contains(e.target)) return;
+            if (e.target.closest?.("[data-flyout-trigger]")) return;
+            close();
+        };
+        const onKey = (e) => e.key === "Escape" && close();
+        document.addEventListener("mousedown", onDown);
+        document.addEventListener("keydown", onKey);
+        window.addEventListener("resize", close);
+        window.addEventListener("scroll", close, true);
+        return () => {
+            document.removeEventListener("mousedown", onDown);
+            document.removeEventListener("keydown", onKey);
+            window.removeEventListener("resize", close);
+            window.removeEventListener("scroll", close, true);
+        };
+    }, [flyout]);
+
+    const activeBar =
+        "before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[var(--accent)]";
+    const rowBase =
+        "relative flex w-full items-center rounded-lg text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]";
+    const rowLayout = collapsed ? "h-10 justify-center" : "gap-3 px-3 py-2.5";
+    const labelCls = collapsed ? "sr-only" : "flex-1 truncate text-left";
+
+    const flyoutItem = flyout && navItems.find((n) => n.label === flyout.label);
 
     return (
         <div className="flex h-full flex-col bg-[var(--side-bg)] text-[var(--side-fg)]">
             {/* Brand */}
-            <div className="flex h-16 flex-none items-center justify-between px-5">
-                <Brand />
+            <div
+                className={
+                    "flex h-16 flex-none items-center " + (collapsed ? "justify-center px-2" : "justify-between px-5")
+                }
+            >
+                <Brand collapsed={collapsed} />
                 {onClose && (
                     <button
                         type="button"
@@ -253,44 +396,60 @@ function SidebarContent({ navItems, pathname, user, onClose }) {
             </div>
 
             {/* Navigation */}
-            <nav aria-label="Sections" className="flex-1 overflow-y-auto px-3 py-2">
+            <nav
+                aria-label="Sections"
+                className={"flex-1 overflow-y-auto overflow-x-hidden py-2 " + (collapsed ? "px-2" : "px-3")}
+            >
                 <ul className="flex flex-col gap-1">
                     {navItems.map((item) => {
                         /* ───── Parent with children ───── */
                         if (item.children?.length) {
                             const groupActive = isGroupActive(item);
                             const open = isGroupOpen(item);
+                            const flyoutOpen = flyout?.label === item.label;
                             // Only actionable (non-muted) badges roll up to the parent
                             const childBadge = item.children.reduce(
                                 (n, c) => (c.badgeTone === "muted" ? n : n + (Number(c.badge) || 0)),
                                 0
                             );
+                            const highlighted = collapsed ? groupActive || flyoutOpen : groupActive && !open;
 
                             return (
                                 <li key={item.label}>
                                     <button
                                         type="button"
-                                        onClick={() => toggleGroup(item.label, open)}
-                                        aria-expanded={open}
-                                        aria-controls={`group-${item.label}`}
+                                        data-flyout-trigger={collapsed ? "" : undefined}
+                                        onClick={(e) =>
+                                            collapsed ? toggleFlyout(e, item) : toggleGroup(item.label, open)
+                                        }
+                                        aria-expanded={collapsed ? flyoutOpen : open}
+                                        aria-haspopup={collapsed ? "menu" : undefined}
+                                        aria-controls={collapsed ? `flyout-${item.label}` : `group-${item.label}`}
+                                        {...(flyoutOpen ? {} : tipProps(item.label))}
                                         className={
-                                            "relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors " +
-                                            (groupActive && !open
-                                                ? "bg-[var(--side-on-bg)] text-[var(--side-on)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[var(--accent)]"
+                                            `${rowBase} ${rowLayout} ` +
+                                            (highlighted
+                                                ? `bg-[var(--side-on-bg)] text-[var(--side-on)] ${groupActive ? activeBar : ""}`
                                                 : groupActive
                                                     ? "text-[var(--side-on)]"
                                                     : "hover:bg-white/5 hover:text-[var(--side-on)]")
                                         }
                                     >
                                         <Icon name={item.icon} />
-                                        <span className="flex-1 truncate text-left">{item.label}</span>
-                                        {!open && <Badge value={childBadge} />}
-                                        <span className={"transition-transform " + (open ? "rotate-180" : "")}>
-                                            <Icon name="chevron" />
-                                        </span>
+                                        <span className={labelCls}>{item.label}</span>
+                                        {collapsed ? (
+                                            <BadgeDot show={childBadge > 0} />
+                                        ) : (
+                                            <>
+                                                {!open && <Badge value={childBadge} />}
+                                                <span className={"transition-transform " + (open ? "rotate-180" : "")}>
+                                                    <Icon name="chevron" />
+                                                </span>
+                                            </>
+                                        )}
                                     </button>
 
-                                    {open && (
+                                    {!collapsed && open && (
                                         <ul
                                             id={`group-${item.label}`}
                                             className="ml-[22px] mt-1 flex flex-col gap-1 border-l border-white/10 pl-3"
@@ -328,16 +487,17 @@ function SidebarContent({ navItems, pathname, user, onClose }) {
                                 <Link
                                     href={item.href}
                                     aria-current={active ? "page" : undefined}
+                                    {...tipProps(item.label)}
                                     className={
-                                        "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors " +
+                                        `${rowBase} ${rowLayout} ` +
                                         (active
-                                            ? "bg-[var(--side-on-bg)] text-[var(--side-on)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[var(--accent)]"
+                                            ? `bg-[var(--side-on-bg)] text-[var(--side-on)] ${activeBar}`
                                             : "hover:bg-white/5 hover:text-[var(--side-on)]")
                                     }
                                 >
                                     <Icon name={item.icon} />
-                                    <span className="flex-1 truncate">{item.label}</span>
-                                    <Badge value={item.badge} />
+                                    <span className={labelCls}>{item.label}</span>
+                                    {collapsed ? <BadgeDot show={!!item.badge} /> : <Badge value={item.badge} />}
                                 </Link>
                             </li>
                         );
@@ -345,12 +505,19 @@ function SidebarContent({ navItems, pathname, user, onClose }) {
                 </ul>
             </nav>
 
-            {/* Account */}
-            <div className="flex-none border-t border-white/10 p-3">
+            {/* Account + collapse toggle */}
+            <div className={"flex-none border-t border-white/10 " + (collapsed ? "p-2" : "p-3")}>
                 {user && (
-                    <div className="mb-2 flex items-center gap-3 rounded-lg px-2 py-2">
+                    <div
+                        tabIndex={collapsed ? 0 : undefined}
+                        {...tipProps(user.name || user.email || "Account")}
+                        className={
+                            "mb-2 flex items-center rounded-lg py-2 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] " +
+                            (collapsed ? "justify-center" : "gap-3 px-2")
+                        }
+                    >
                         <Avatar user={user} className="h-9 w-9 text-xs" />
-                        <div className="min-w-0">
+                        <div className={collapsed ? "sr-only" : "min-w-0"}>
                             <p className="truncate text-sm font-semibold text-[var(--side-on)]">
                                 {user.name || "Account"}
                             </p>
@@ -358,10 +525,82 @@ function SidebarContent({ navItems, pathname, user, onClose }) {
                         </div>
                     </div>
                 )}
-                <p className="mono px-3 pt-2 text-[11px] text-[var(--side-fg)]/70">
-                    Asia/Dhaka · UTC+6
-                </p>
+
+                {onToggleCollapse && (
+                    <button
+                        type="button"
+                        onClick={onToggleCollapse}
+                        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                        aria-keyshortcuts="Control+B Meta+B"
+                        {...tipProps("Expand sidebar  ·  Ctrl B")}
+                        className={`${rowBase} ${rowLayout} text-[13px] hover:bg-white/5 hover:text-[var(--side-on)]`}
+                    >
+                        <Icon name={collapsed ? "panelOpen" : "panelClose"} />
+                        <span className={labelCls}>Collapse sidebar</span>
+                        {!collapsed && (
+                            <kbd className="mono rounded border border-white/10 px-1.5 text-[10px] text-[var(--side-fg)]/70">
+                                Ctrl B
+                            </kbd>
+                        )}
+                    </button>
+                )}
+
+                {!collapsed && (
+                    <p className="mono px-3 pt-2 text-[11px] text-[var(--side-fg)]/70">Asia/Dhaka · UTC+6</p>
+                )}
             </div>
+
+            {/* Tooltip (collapsed rail only) */}
+            {collapsed && tip && (
+                <div
+                    role="tooltip"
+                    style={{ top: tip.top, left: tip.left }}
+                    className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-pre rounded-md bg-[var(--side-on-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--side-on)] shadow-lg ring-1 ring-white/10"
+                >
+                    {tip.label}
+                </div>
+            )}
+
+            {/* Group flyout (collapsed rail only) */}
+            {collapsed && flyoutItem && (
+                <div
+                    ref={flyoutRef}
+                    id={`flyout-${flyoutItem.label}`}
+                    role="menu"
+                    aria-label={flyoutItem.label}
+                    style={{ top: flyout.top, left: flyout.left }}
+                    className="fixed z-[60] w-60 rounded-xl bg-[var(--side-bg)] p-1.5 text-[var(--side-fg)] shadow-2xl ring-1 ring-white/10"
+                >
+                    <p className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--side-fg)]/70">
+                        {flyoutItem.label}
+                    </p>
+                    <ul className="flex flex-col gap-0.5">
+                        {flyoutItem.children.map((child) => {
+                            const active = isActive(pathname, child.href);
+                            return (
+                                <li key={child.href}>
+                                    <Link
+                                        href={child.href}
+                                        role="menuitem"
+                                        aria-current={active ? "page" : undefined}
+                                        onClick={() => setFlyout(null)}
+                                        className={
+                                            "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors " +
+                                            (active
+                                                ? "bg-[var(--side-on-bg)] text-[var(--side-on)]"
+                                                : "hover:bg-white/5 hover:text-[var(--side-on)]")
+                                        }
+                                    >
+                                        <Icon name={child.icon} className="h-4 w-4" />
+                                        <span className="flex-1 truncate">{child.label}</span>
+                                        <Badge value={child.badge} tone={child.badgeTone} />
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }
@@ -382,6 +621,7 @@ export default function DashboardLayout({
     const pathname = usePathname();
     const router = useRouter();
     const counts = useBlocklistCount(pathname);
+    const { collapsed, ready, toggle: toggleCollapsed } = useSidebarCollapse();
     const [drawer, setDrawer] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
 
@@ -410,10 +650,7 @@ export default function DashboardLayout({
     );
 
     // Flatten children so the header title works on child routes too
-    const flatNav = useMemo(
-        () => navItems.flatMap((n) => (n.children ? n.children : [n])),
-        [navItems]
-    );
+    const flatNav = useMemo(() => navItems.flatMap((n) => (n.children ? n.children : [n])), [navItems]);
     const current = flatNav.find((n) => isActive(pathname, n.href)) ?? flatNav[0];
 
     // Kept for custom use
@@ -454,17 +691,23 @@ export default function DashboardLayout({
 
     const sidebarProps = { navItems, pathname, user };
 
-    const headerActions =
-        actions ?? (showFilters ? <HeaderFilters currentUser={user} tenants={tenants} /> : null);
+    const headerActions = actions ?? (showFilters ? <HeaderFilters currentUser={user} tenants={tenants} /> : null);
 
     return (
         <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-            {/* Desktop sidebar */}
-            <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
-                <SidebarContent {...sidebarProps} />
+            {/* Desktop sidebar (collapsible to an icon rail) */}
+            <aside
+                data-collapsed={collapsed || undefined}
+                className={
+                    "fixed inset-y-0 left-0 z-30 hidden overflow-hidden lg:block " +
+                    (collapsed ? "w-[72px] " : "w-64 ") +
+                    (ready ? "transition-[width] duration-200 ease-out" : "")
+                }
+            >
+                <SidebarContent {...sidebarProps} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
             </aside>
 
-            {/* Mobile drawer */}
+            {/* Mobile drawer (always full width) */}
             <div className="lg:hidden">
                 <div
                     aria-hidden="true"
@@ -487,7 +730,12 @@ export default function DashboardLayout({
             </div>
 
             {/* Main column */}
-            <div className="lg:pl-64">
+            <div
+                className={
+                    (collapsed ? "lg:pl-[72px] " : "lg:pl-64 ") +
+                    (ready ? "transition-[padding] duration-200 ease-out" : "")
+                }
+            >
                 <header className="sticky top-0 z-20 pt-[env(safe-area-inset-top,0px)] backdrop-blur">
                     <div className="container mx-auto flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:px-6 lg:px-3">
                         <button
@@ -505,9 +753,7 @@ export default function DashboardLayout({
                             <h1 className="truncate text-xl font-bold tracking-[-0.015em] sm:text-[22px]">
                                 {title ?? current?.label}
                             </h1>
-                            <p className="truncate text-[13px] text-[var(--muted)]">
-                                {subtitle ?? current?.sub}
-                            </p>
+                            <p className="truncate text-[13px] text-[var(--muted)]">{subtitle ?? current?.sub}</p>
                         </div>
 
                         <div className="order-2 sm:order-3">

@@ -62,11 +62,11 @@ export default function TransactionsView({ currentUser }) {
         <div className="tfoot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <span>Showing {Math.min(limit, total)} of {total}</span>
+          </div>
+          <ExportButtons filters={exportFilters} total={total} />
             {total > limit && (
               <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show {PAGE} more</button>
             )}
-          </div>
-          <ExportButtons filters={exportFilters} total={total} />
         </div>
       </section>
     </>

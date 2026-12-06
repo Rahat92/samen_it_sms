@@ -17,7 +17,7 @@ const DEFAULT_NAV = [
     // everyone
     { label: "Dashboard", sub: "Email delivery at a glance", href: "/", icon: "dashboard" },
     { label: "Transactions", sub: "Every email, with full detail", href: "/transactions", icon: "mail" },
-    { label: "Failures", sub: "Errors and troubleshooting", href: "/failures", icon: "alert" },
+    // { label: "Failures", sub: "Errors and troubleshooting", href: "/failures", icon: "alert" },
     {
         // everyone (the group is hidden automatically if no child is visible)
         label: "Blocklist",

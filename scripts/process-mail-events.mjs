@@ -17,7 +17,7 @@ const STREAM = "mail-events";
 const GROUP = "mail-workers";
 const CONSUMER = `${os.hostname()}-${process.pid}`;
 
-const BATCH_SIZE = 500;
+const BATCH_SIZE = 1000;
 const BLOCK_TIME = 5000;
 const CLAIM_IDLE_TIME = 60000;
 

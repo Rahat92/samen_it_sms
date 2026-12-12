@@ -83,8 +83,8 @@ export default function ExportButtons({ filters, total }) {
             )}
             <div role="group" aria-label="Download" style={{ display: "flex", gap: 6 }}>
                 {[
-                    { kind: "csv", label: "CSV" },
                     { kind: "pdf", label: "PDF" },
+                    { kind: "csv", label: "CSV" },
                 ].map(({ kind, label }) => (
                     <button
                         key={kind}

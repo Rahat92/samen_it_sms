@@ -2,16 +2,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 // import { signOut } from "next-auth/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "./Drawer";
 import HeaderFilters from "./HeaderFilters";
 import UserMenu from "./Usermenu";
 import { useDashboard } from "./DashboardProvider";
 
 const ROLES = { ADMIN: "ADMIN", USER: "USER" };
-
-// Where the collapsed/expanded choice is remembered between visits
-const COLLAPSE_KEY = "dashboard:sidebar-collapsed";
 
 const DEFAULT_NAV = [
     // everyone
@@ -105,20 +102,6 @@ const ICONS = {
             <path d="M9 17v-2M12 17v-5M15 17v-3" />
         </>
     ),
-    panelClose: (
-        <>
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-            <path d="m16 10-2 2 2 2" />
-        </>
-    ),
-    panelOpen: (
-        <>
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-            <path d="m14 10 2 2-2 2" />
-        </>
-    ),
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
     close: <path d="M6 6l12 12M18 6 6 18" />,
     chevron: <path d="m6 9 6 6 6-6" />,
@@ -166,10 +149,6 @@ function filterNavByRole(items, role) {
         return out;
     }, []);
 }
-
-// Ignore keyboard shortcuts while the user is typing
-const isTypingTarget = (el) =>
-    el?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el?.tagName);
 
 function Avatar({ user, className = "h-9 w-9 text-xs" }) {
     return (
@@ -254,54 +233,9 @@ function useBlocklistCount(pathname) {
     return counts;
 }
 
-/* ───────────────────── Collapse state hook ───────────────────── */
-
-// Remembers the choice in localStorage and toggles with Ctrl/⌘ + B.
-// `ready` turns on width transitions only after the saved state is applied,
-// so the sidebar doesn't visibly animate on first load.
-function useSidebarCollapse() {
-    const [collapsed, setCollapsed] = useState(false);
-    const [ready, setReady] = useState(false);
-
-    useEffect(() => {
-        try {
-            setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1");
-        } catch {
-            /* storage unavailable: stay expanded */
-        }
-        const id = requestAnimationFrame(() => setReady(true));
-        return () => cancelAnimationFrame(id);
-    }, []);
-
-    const toggle = useCallback(() => {
-        setCollapsed((c) => {
-            const next = !c;
-            try {
-                localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
-            } catch {
-                /* ignore */
-            }
-            return next;
-        });
-    }, []);
-
-    useEffect(() => {
-        const onKey = (e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !isTypingTarget(e.target)) {
-                e.preventDefault();
-                toggle();
-            }
-        };
-        document.addEventListener("keydown", onKey);
-        return () => document.removeEventListener("keydown", onKey);
-    }, [toggle]);
-
-    return { collapsed, ready, toggle };
-}
-
 /* ───────────────────────── Sidebar content ───────────────────────── */
 
-function SidebarContent({ navItems, pathname, user, onClose, collapsed = false, onToggleCollapse }) {
+function SidebarContent({ navItems, pathname, user, onClose, collapsed = false }) {
     const [openGroups, setOpenGroups] = useState({});
     const [tip, setTip] = useState(null); // { label, top, left }
     const [flyout, setFlyout] = useState(null); // { label, top, left }
@@ -505,7 +439,7 @@ function SidebarContent({ navItems, pathname, user, onClose, collapsed = false, 
                 </ul>
             </nav>
 
-            {/* Account + collapse toggle */}
+            {/* Account */}
             <div className={"flex-none border-t border-white/10 " + (collapsed ? "p-2" : "p-3")}>
                 {user && (
                     <div
@@ -524,25 +458,6 @@ function SidebarContent({ navItems, pathname, user, onClose, collapsed = false, 
                             <p className="truncate text-xs">{user.email}</p>
                         </div>
                     </div>
-                )}
-
-                {onToggleCollapse && (
-                    <button
-                        type="button"
-                        onClick={onToggleCollapse}
-                        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                        aria-keyshortcuts="Control+B Meta+B"
-                        {...tipProps("Expand sidebar  ·  Ctrl B")}
-                        className={`${rowBase} ${rowLayout} text-[13px] hover:bg-white/5 hover:text-[var(--side-on)]`}
-                    >
-                        <Icon name={collapsed ? "panelOpen" : "panelClose"} />
-                        <span className={labelCls}>Collapse sidebar</span>
-                        {!collapsed && (
-                            <kbd className="mono rounded border border-white/10 px-1.5 text-[10px] text-[var(--side-fg)]/70">
-                                Ctrl B
-                            </kbd>
-                        )}
-                    </button>
                 )}
 
                 {!collapsed && (
@@ -621,7 +536,8 @@ export default function DashboardLayout({
     const pathname = usePathname();
     const router = useRouter();
     const counts = useBlocklistCount(pathname);
-    const { collapsed, ready, toggle: toggleCollapsed } = useSidebarCollapse();
+    // Desktop sidebar: slim icon rail that expands while hovered / focused
+    const [hovered, setHovered] = useState(false);
     const [drawer, setDrawer] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
 
@@ -672,6 +588,11 @@ export default function DashboardLayout({
         setDrawer(false);
     }, [pathname]);
 
+    // Collapse the rail again after navigating (so it doesn't stay stuck open after a click)
+    useEffect(() => {
+        setHovered(false);
+    }, [pathname]);
+
     // While the drawer is open: Escape closes, page doesn't scroll, desktop resize closes
     useEffect(() => {
         if (!drawer) return;
@@ -695,16 +616,20 @@ export default function DashboardLayout({
 
     return (
         <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-            {/* Desktop sidebar (collapsible to an icon rail) */}
+            {/* Desktop sidebar: icon rail that expands on hover/focus and floats over the page */}
             <aside
-                data-collapsed={collapsed || undefined}
+                onMouseEnter={() => setHovered(true)}
+                onMouseLeave={() => setHovered(false)}
+                onFocus={() => setHovered(true)}
+                onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false);
+                }}
                 className={
-                    "fixed inset-y-0 left-0 z-30 hidden overflow-hidden lg:block " +
-                    (collapsed ? "w-[72px] " : "w-64 ") +
-                    (ready ? "transition-[width] duration-200 ease-out" : "")
+                    "fixed inset-y-0 left-0 z-30 hidden overflow-hidden transition-[width,box-shadow] duration-200 ease-out lg:block " +
+                    (hovered ? "w-64 shadow-2xl" : "w-[72px]")
                 }
             >
-                <SidebarContent {...sidebarProps} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
+                <SidebarContent {...sidebarProps} collapsed={!hovered} />
             </aside>
 
             {/* Mobile drawer (always full width) */}
@@ -729,13 +654,8 @@ export default function DashboardLayout({
                 </aside>
             </div>
 
-            {/* Main column */}
-            <div
-                className={
-                    (collapsed ? "lg:pl-[72px] " : "lg:pl-64 ") +
-                    (ready ? "transition-[padding] duration-200 ease-out" : "")
-                }
-            >
+            {/* Main column (padding is fixed at the rail width, so the expanded sidebar overlays it) */}
+            <div className="lg:pl-[72px]">
                 <header className="sticky top-0 z-20 pt-[env(safe-area-inset-top,0px)] backdrop-blur">
                     <div className="container mx-auto flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:px-6 lg:px-3">
                         <button

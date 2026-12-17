@@ -1,18 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useDashboard } from "../DashboardProvider";
 import StatTiles from "../StatTiles";
 import VolumeChart from "../VolumeChart";
-import FailureList from "../FailureList";
-import TxTable from "../TxTable";
-import BlockTable from "../BlockTable";
+
 import { totals } from "@/lib/stats";
 import { useEffect, useState } from "react";
 import axios from "axios";
 
 export default function DashboardView({ sent, currentUser }) {
-  const { scoped, range, blocked, tenant, setTenant, graphRows, setGraphRows, customRange } = useDashboard();
+  const { scoped, range, tenant, graphRows, setGraphRows, customRange } = useDashboard();
   console.log(customRange)
   const [stats, setStats] = useState({})
   const t = totals(scoped);

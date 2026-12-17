@@ -5,11 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
+const DHAKA_OFFSET = 6 * HOUR; // Bangladesh is UTC+6 all year (no DST)
 
+// hourCycle "h23" keeps midnight as 00:00 (never 24:00)
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
+  hourCycle: "h23",
   timeZone: "Asia/Dhaka",
 });
 const dateFmt = new Intl.DateTimeFormat("en-GB", {
@@ -20,21 +22,28 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", {
 const hm = (t) => timeFmt.format(new Date(t));
 const dm = (t) => dateFmt.format(new Date(t));
 const dhm = (t) => `${dm(t)} ${hm(t)}`;
+const hh = (t) => hm(t).slice(0, 2);
 
-// Pick a slot size that keeps the bar count readable
+// One bar per clock hour (06:00 to 07:00, 07:00 to 08:00 ...) for up to 72h, then one per day.
+// Very short windows (2h or less) use 15 minute bars so the chart is not nearly empty.
 const autoSize = (span) => {
-  if (span <= 2 * HOUR) return 5 * MIN;
-  if (span <= 12 * HOUR) return 15 * MIN;
+  if (span <= 2 * HOUR) return 15 * MIN;
   if (span <= 72 * HOUR) return HOUR;
   return DAY;
 };
 
+// Snap a timestamp down to the start of its slot, on Dhaka clock boundaries
+const alignDown = (t, size) =>
+  size >= DAY
+    ? Math.floor((t + DHAKA_OFFSET) / DAY) * DAY - DHAKA_OFFSET
+    : Math.floor(t / size) * size; // offset is a whole number of hours, so UTC alignment matches Dhaka
+
 /**
  * `range` (or legacy `hours`) is either:
- *   - a number of hours  -> rolling window ending now
+ *   - a number of hours  -> rolling window ending with the current hour
  *   - { from, to } in ms -> fixed window (Today / custom dates)
  */
-export default function SlotChart({ events = [], range, hours = 24, slotMin, labelEvery }) {
+export default function VolumeChart({ events = [], range, hours = 24, slotMin, labelEvery }) {
   const spec = range ?? hours;
 
   const [now, setNow] = useState(null);
@@ -62,19 +71,23 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
     }
     const span = Math.max(end - start, MIN);
 
-    // 2. Slot size and count (guarded so the array length is always valid)
+    // 2. Slot size (guarded so the bar count stays readable)
     let size = slotMin ? slotMin * MIN : autoSize(span);
     if (span / size > 120) size = DAY;
 
+    // 3. Align to clock boundaries in Dhaka time
     let n;
     if (fixed) {
-      n = Math.max(1, Math.ceil((span - 1) / size)); // last slot may be partial
+      start = alignDown(start, size);
+      n = Math.max(1, Math.ceil((end - start) / size)); // last slot may be partial
     } else {
+      // Rolling window: the last bar is the current (partial) hour, e.g. 18:00 to 19:00
+      end = alignDown(now, size) + size;
       n = Math.max(1, Math.round(span / size));
-      start = end - n * size; // rolling window, e.g. 21:21 -> 21:21
+      start = end - n * size;
     }
 
-    // 3. Bucket the events
+    // 4. Bucket the events
     const sent = Array(n).fill(0);
     const bad = Array(n).fill(0);
     for (const e of events) {
@@ -88,7 +101,7 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
 
     const peak = Math.max(0, ...sent.map((v, i) => v + bad[i]));
     const max = Math.max(4, Math.ceil(peak / 4) * 4);
-    const multiDay = span > DAY;
+    const multiDay = n * size > DAY;
     return { n, size, start, sent, bad, max, multiDay };
   }, [events, spec, slotMin, now]);
 
@@ -99,7 +112,16 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
   const { n, size, start, sent, bad, max, multiDay } = data;
   const ticks = [max, (max * 3) / 4, max / 2, max / 4, 0];
   const every = labelEvery ?? Math.max(1, Math.ceil(n / 6));
-  const fmtLabel = size >= DAY ? dm : multiDay ? dhm : hm;
+
+  // X axis label: "06-07" for hourly bars, with the date when the chart spans several days
+  const axisLabel = (a) => {
+    if (size >= DAY) return dm(a);
+    if (size === HOUR) return `${multiDay ? dm(a) + " " : ""}${hh(a)}–${hh(a + size)}`;
+    return multiDay ? dhm(a) : hm(a);
+  };
+
+  // Tooltip text: "17 Dec 06:00 to 07:00"
+  const slotLabel = (a) => (size >= DAY ? dm(a) : `${dm(a)} ${hm(a)} to ${hm(a + size)}`);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -131,10 +153,7 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
               {sent.map((o, k) => {
                 const b = bad[k];
                 const a = start + k * size;
-                const title =
-                  size >= DAY
-                    ? `${dm(a)}: ${o} sent, ${b} failed or delayed`
-                    : `${fmtLabel(a)} to ${hm(a + size)}: ${o} sent, ${b} failed or delayed`;
+                const title = `${slotLabel(a)}: ${o} sent, ${b} failed or delayed`;
                 return (
                   <div key={k} title={title} className="group flex h-full flex-1 flex-col justify-end">
                     {b > 0 && (
@@ -164,7 +183,7 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
                   className="absolute top-0 whitespace-nowrap"
                   style={{ left: `${(k / n) * 100}%` }}
                 >
-                  {fmtLabel(start + k * size)}
+                  {axisLabel(start + k * size)}
                 </span>
               ) : null
             )}
@@ -182,7 +201,7 @@ export default function SlotChart({ events = [], range, hours = 24, slotMin, lab
           <i className="size-3 rounded-[3px] bg-[#d9534f]" />
           Failed or delayed
         </span>
-        <span className="text-slate-500 dark:text-slate-400">Times in Dhaka</span>
+        <span className="text-slate-500 dark:text-slate-400">Times in Dhaka (UTC+6)</span>
       </div>
     </div>
   );

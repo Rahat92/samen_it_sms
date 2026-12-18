@@ -10,41 +10,80 @@ import axios from "axios";
 
 export default function DashboardView({ sent, currentUser }) {
   const { scoped, range, tenant, graphRows, setGraphRows, customRange } = useDashboard();
-  console.log(customRange)
-  const [stats, setStats] = useState({})
+  const [stats, setStats] = useState({});
+  const [graphLoading, setGraphLoading] = useState(true);
+  const [graphError, setGraphError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0); // bump to retry
   const t = totals(scoped);
 
   useEffect(() => {
+    if (!currentUser) return;
+
+    // Cancels in-flight requests when filters change or the page unmounts,
+    // so a slow old response can never overwrite a newer one.
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const isUser = currentUser.role == "USER";
+    const isAdmin = currentUser.role == "ADMIN";
+    if (!isUser && !isAdmin) return;
+
+    const adminTenant = tenant === "all" ? "" : tenant;
+    const statsTenant = isUser ? currentUser.domain : adminTenant;
+    const graphTenant = isUser ? currentUser.email.split("@")[1] : adminTenant;
+
     const fetchStats = async () => {
-      if (currentUser && currentUser.role == 'USER') {
-        const { data } = await axios.get(`/api/stats?tenant=${currentUser.domain}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`)
-        setStats(await data)
-      } else if (currentUser.role == 'ADMIN') {
-        const { data } = await axios.get(`/api/stats?tenant=${tenant==='all'?'':tenant}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`)
-        setStats(await data)
+      try {
+        const { data } = await axios.get(
+          `/api/stats?tenant=${statsTenant}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`,
+          { signal }
+        );
+        setStats(data);
+      } catch (err) {
+        if (!axios.isCancel(err)) console.error("Failed to load stats", err);
       }
-    }
+    };
 
     const fetchGraphRows = async () => {
-      if (currentUser && currentUser.role == 'USER') {
-        const { data } = await axios.get(`/api/graph-events?limit=&status=&tenant=${currentUser.email.split('@')[1]}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`)
-        setGraphRows(await data.rows)
-      } else if (currentUser.role == 'ADMIN') {
-        const { data } = await axios.get(`/api/graph-events?limit=&status=&tenant=${tenant==='all'?'':tenant}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`)
-        setGraphRows(await data.rows)
+      setGraphLoading(true);
+      setGraphError(null);
+      try {
+        const { data } = await axios.get(
+          `/api/graph-events?limit=&status=&tenant=${graphTenant}&timeFrom=${range}&from=${customRange.from}&to=${customRange.to}`,
+          { signal }
+        );
+        setGraphRows(data.rows);
+      } catch (err) {
+        if (axios.isCancel(err)) return; // a newer request replaced this one
+        console.error("Failed to load email volume", err);
+        setGraphError("Couldn't load email volume");
+      } finally {
+        if (!signal.aborted) setGraphLoading(false);
       }
-    }
-    fetchGraphRows()
-    // fetchRows()
-    fetchStats()
-  }, [tenant, range, currentUser, customRange])
+    };
+
+    fetchGraphRows();
+    fetchStats();
+
+    return () => controller.abort();
+  }, [tenant, range, currentUser, customRange, reloadKey]);
+
   return (
     <>
       <StatTiles t={t} stats={stats} sent={sent} />
       <div className="grid-1">
         <section className="card">
-          <header><div><h2>Email volume</h2><p className="hint">Sent versus failed or delayed</p></div></header>
-          <div className="pad"><VolumeChart events={graphRows} hours={range} /></div>
+          {/* <header><div><h2>Email volume</h2><p className="hint">Sent versus failed or delayed</p></div></header> */}
+          <div className="pad">
+            <VolumeChart
+              events={graphRows}
+              hours={range}
+              customRange={range ? null : customRange}
+              loading={graphLoading}
+              error={graphError}
+              onRetry={() => setReloadKey((k) => k + 1)}
+            />
+          </div>
         </section>
         {/* <section className="card">
           <header>

@@ -27,10 +27,7 @@ const dhm = (t) => `${dm(t)} ${hm(t)}`;
 const dayStart = (t) => Math.floor((t + DHAKA_OFFSET) / DAY) * DAY - DHAKA_OFFSET;
 
 // "00", "1", "2" ... "23": the hour a bar starts at (bar "1" means 1 to 2)
-const hourNum = (t) => {
-  const h = Number(hm(t).slice(0, 2));
-  return h === 0 ? "00" : String(h);
-};
+const hourNum = (t) => hm(t).slice(0, 2);
 
 // "2026-12-10" (a Dhaka calendar date), a timestamp in ms, or any date string -> ms
 const parseDate = (v) => {
@@ -345,27 +342,21 @@ export default function VolumeChart({
                   key={k}
                   // On narrow screens show every second hour so labels don't collide
                   className={
-                    "absolute top-0 whitespace-nowrap " +
-                    (daily ? "-translate-x-1/2 " : "") +
+                    "absolute top-0 -translate-x-1/2 whitespace-nowrap " +
                     (oneDay && k % 2 === 1 ? "hidden sm:inline" : "")
                   }
-                  style={{ left: `${((k + (daily ? 0.5 : 0)) / n) * 100}%` }}
+                  style={{ left: `${((k + 0.5) / n) * 100}%` }}
                 >
                   {axisLabel(start + k * size)}
                 </span>
               ) : null
-            )}
-            {oneDay && (
-              <span className="absolute right-0 top-0 whitespace-nowrap" aria-hidden="true">
-                {hourNum(end)}
-              </span>
             )}
           </div>
         </div>
       </div>
 
       <Legend
-        note={`Times in Dhaka (UTC+6)${oneDay ? " · each number is the hour a bar starts, e.g. 1 = 1 to 2" : ""}`}
+        note={`Times in Dhaka (UTC+6)${oneDay ? " · each number is the hour a bar starts, e.g. 01 = 01 to 02" : ""}`}
       />
 
       {loading && (

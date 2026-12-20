@@ -73,12 +73,12 @@ function Legend({ note }) {
     <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
       <span className="inline-flex items-center gap-2">
         <i className="size-3 rounded-[3px] bg-[#2e9e6b]" />
-        Sent
+        Total Emails
       </span>
-      <span className="inline-flex items-center gap-2">
+      {/* <span className="inline-flex items-center gap-2">
         <i className="size-3 rounded-[3px] bg-[#d9534f]" />
         Failed or delayed
-      </span>
+      </span> */}
       <span className="text-slate-500 dark:text-slate-400">{note}</span>
     </div>
   );
@@ -320,7 +320,7 @@ export default function VolumeChart({
                     <div key={k} title={title} className="group flex h-full flex-1 flex-col justify-end">
                       {b > 0 && (
                         <div
-                          className="w-full rounded-t-[3px] bg-[#d9534f] transition-opacity group-hover:opacity-80"
+                          className="w-full rounded-t-[3px] bg-[#2e9e6b] transition-opacity group-hover:opacity-80"
                           style={{ height: `${(b / max) * 100}%` }}
                         />
                       )}

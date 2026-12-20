@@ -14,7 +14,9 @@
   --warn: #9a5b00;
   --warn-soft: #fdf0d3;
   --bad: #c2342b;
+  --on-bad-hard: #ffffff;
   --bad-soft: #fbe3e1;
+  --bad-hard: #c0392b;
   --side-bg: #151b2b;
   --side-fg: #aeb6c8;
   --side-on: #ffffff;
@@ -118,8 +120,10 @@ a.stat:hover { border-color: var(--accent); }
 .pill.Sent { background: var(--good-soft); color: var(--good); }
 .pill.Delayed { background: var(--warn-soft); color: var(--warn); }
 .pill.Delayed::before { border-radius: 2px; transform: rotate(45deg); }
-.pill.Failed { background: var(--bad-soft); color: var(--bad); }
-.pill.Failed::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.pill.HardFail { background: var(--bad-hard); color: var(--on-bad-hard); }
+.pill.HardFail::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.pill.SoftFail { background: var(--bad-soft); color: var(--bad); }
+.pill.SoftFail::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 
 /* chart */
 .chart { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; }

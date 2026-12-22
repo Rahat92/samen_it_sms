@@ -26,7 +26,7 @@ const dhm = (t) => `${dm(t)} ${hm(t)}`;
 // Dhaka midnight at or before t
 const dayStart = (t) => Math.floor((t + DHAKA_OFFSET) / DAY) * DAY - DHAKA_OFFSET;
 
-// "00", "1", "2" ... "23": the hour a bar starts at (bar "1" means 1 to 2)
+// "00", "01", "02" ... "23": the hour a bar starts at (bar "01" means 01 to 02)
 const hourNum = (t) => hm(t).slice(0, 2);
 
 // "2026-12-10" (a Dhaka calendar date), a timestamp in ms, or any date string -> ms
@@ -72,10 +72,6 @@ function Legend({ note }) {
         <i className="size-3 rounded-[3px] bg-[#2e9e6b]" />
         Total Emails
       </span>
-      {/* <span className="inline-flex items-center gap-2">
-        <i className="size-3 rounded-[3px] bg-[#d9534f]" />
-        Failed or delayed
-      </span> */}
       <span className="text-slate-500 dark:text-slate-400">{note}</span>
     </div>
   );
@@ -128,10 +124,7 @@ function ChartSkeleton() {
  *       up to 3 days -> hourly bars, longer -> daily bars
  *   - range as { from, to } in ms -> same as customRange
  *
- * States:
- *   - loading: axes and legend stay, bars are replaced by a shimmer placeholder
- *   - error:   a message with an optional "Try again" button (onRetry)
- *   - empty:   a quiet "No emails in this period" note over the empty grid
+ * onBarClick({ from, to }) is called with the bar's slot in ms (to is inclusive).
  */
 export default function VolumeChart({
   events = [],
@@ -143,6 +136,7 @@ export default function VolumeChart({
   loading = false,
   error = null,
   onRetry,
+  onBarClick,
 }) {
   const spec = range ?? hours;
 
@@ -168,7 +162,6 @@ export default function VolumeChart({
     const cTo = customTo ? parseDate(customTo) : NaN;
 
     if (Number.isFinite(cFrom) && Number.isFinite(cTo)) {
-      // Date range picked by the user: the "to" date is included
       const a = dayStart(Math.min(cFrom, cTo));
       const b = dayStart(Math.max(cFrom, cTo));
       start = a;
@@ -186,8 +179,7 @@ export default function VolumeChart({
     }
     const span = end - start;
 
-    // 2. Bar size: a multi-day custom range is shown day by day;
-    //    everything else is hourly up to 3 days, then daily.
+    // 2. Bar size
     let size;
     if (slotMin) size = slotMin * MIN;
     else if (custom) size = span > DAY ? DAY : HOUR;
@@ -202,7 +194,6 @@ export default function VolumeChart({
       const t = new Date(e.occurredAt).getTime();
       if (Number.isNaN(t) || t < start || t > end) continue;
       const i = Math.min(n - 1, Math.max(0, Math.floor((t - start) / size)));
-      // Sent only when status is "Sent"; any other status counts as failed
       if (e.status === "Sent") sent[i]++;
       else bad[i]++;
     }
@@ -224,10 +215,8 @@ export default function VolumeChart({
   // Tooltip text: "18 Dec 06:00 to 07:00" or "10 Dec"
   const slotLabel = (a) => (daily ? dm(a) : `${dm(a)} ${hm(a)} to ${hm(a + size)}`);
 
-  // X axis labels.
-  // Single day: 00, 1, 2 ... 23, then 00 on the right edge, each on the left edge of its bar.
-  // Daily bars: the date, centered under its bar.
-  // Several days of hourly bars: every few bars, with the date.
+  // X axis labels, always centered under their bar.
+  // Single day: 00, 01 ... 23. Daily bars: the date. Several days of hourly bars: every few bars, with the date.
   const every = oneDay ? 1 : labelEvery ?? Math.max(1, Math.ceil(n / 6));
   const axisLabel = (a) => {
     if (oneDay) return hourNum(a);
@@ -313,8 +302,27 @@ export default function VolumeChart({
                   const b = bad[k];
                   const a = start + k * size;
                   const title = `${slotLabel(a)}: ${o} sent, ${b} failed or delayed`;
+                  const clickable = !!onBarClick && o + b > 0;
+                  // "to" is inclusive on the server (lte), so stop 1 ms before the next slot
+                  const pick = () => onBarClick({ from: a, to: a + size - 1 });
                   return (
-                    <div key={k} title={title} className="group flex h-full flex-1 flex-col justify-end">
+                    <div
+                      key={k}
+                      title={title}
+                      className={`group flex h-full flex-1 flex-col justify-end ${clickable ? "cursor-pointer" : ""}`}
+                      {...(clickable && {
+                        role: "button",
+                        tabIndex: 0,
+                        "aria-label": `Show emails for ${slotLabel(a)}`,
+                        onClick: pick,
+                        onKeyDown: (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            pick();
+                          }
+                        },
+                      })}
+                    >
                       {b > 0 && (
                         <div
                           className="w-full rounded-t-[3px] bg-[#2e9e6b] transition-opacity group-hover:opacity-80"
@@ -334,7 +342,7 @@ export default function VolumeChart({
             )}
           </div>
 
-          {/* X axis */}
+          {/* X axis: every label is centered under its bar */}
           <div className="relative mt-3 h-4 font-mono text-[10px] text-slate-500 sm:text-xs dark:text-slate-400">
             {Array.from({ length: n }, (_, k) =>
               k % every === 0 ? (

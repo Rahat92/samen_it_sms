@@ -7,7 +7,7 @@ import { buildEventParams } from "@/lib/event-params";
 import { useEffect, useState } from "react";
 import axios from "axios";
 
-export default function TxTable({ limit, status, compact = false, q, currentUser, tenant }) {
+export default function TxTable({ limit, status, compact = false, q, currentUser, tenant, slot }) {
   const { openEvent, setRows, range, setTotal, customRange } = useDashboard();
   const [filteredRows, setFilteredRows] = useState([]);
   // Start as "loading" so the empty message never flashes before the first fetch
@@ -15,6 +15,9 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0); // bump to retry after an error
   const [query, setQuery] = useState(q ?? "");
+
+  const slotFrom = slot?.from;
+  const slotTo = slot?.to;
 
   useEffect(() => {
     if (!currentUser) return; // still waiting for the user: stay in the loading state
@@ -30,8 +33,19 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
       setLoadingRows(true);
       setError(null);
       try {
-        // Shared with the CSV/PDF export so both always ask for the same rows
-        const params = buildEventParams({ currentUser, tenant, range, customRange, status, q: query, limit });
+        const hasSlot = Number.isFinite(slotFrom) && Number.isFinite(slotTo);
+
+        // Shared with the CSV/PDF export so both always ask for the same rows.
+        // A clicked bar's slot replaces the dashboard range.
+        const params = buildEventParams({
+          currentUser,
+          tenant,
+          range: hasSlot ? { from: slotFrom, to: slotTo } : range,
+          customRange: hasSlot ? undefined : customRange,
+          status,
+          q: query,
+          limit,
+        });
 
         const { data } = await axios.get("/api/events", {
           params,
@@ -48,8 +62,6 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
         console.error("Failed to fetch events:", err);
         setError("Couldn't load messages. Please try again.");
       } finally {
-        // Never clear the flag for a request that was aborted, or it would hide the
-        // spinner of the newer request that replaced it
         if (!controller.signal.aborted) setLoadingRows(false);
       }
     };
@@ -58,7 +70,7 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant, range, status, query, limit, currentUser, customRange, reloadKey]);
+  }, [tenant, range, status, query, limit, currentUser, customRange, slotFrom, slotTo, reloadKey]);
 
   // Debounce the search box
   useEffect(() => {
@@ -90,8 +102,6 @@ export default function TxTable({ limit, status, compact = false, q, currentUser
     return <div className="empty">No messages match these filters.</div>;
   }
 
-  // Keep the previous rows on screen (dimmed) while a new request is in flight,
-  // instead of unmounting the table and flashing "Loading…" on every keystroke/filter change
   return (
     <div
       className="tablewrap"

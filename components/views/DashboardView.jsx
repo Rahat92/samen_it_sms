@@ -3,12 +3,13 @@
 import { useDashboard } from "../DashboardProvider";
 import StatTiles from "../StatTiles";
 import VolumeChart from "../VolumeChart";
-
+import { useRouter } from "next/navigation";
 import { totals } from "@/lib/stats";
 import { useEffect, useState } from "react";
 import axios from "axios";
 
 export default function DashboardView({ sent, currentUser }) {
+  const router = useRouter();
   const { scoped, range, tenant, graphRows, setGraphRows, customRange } = useDashboard();
   const [stats, setStats] = useState({});
   const [graphLoading, setGraphLoading] = useState(true);
@@ -82,6 +83,8 @@ export default function DashboardView({ sent, currentUser }) {
               loading={graphLoading}
               error={graphError}
               onRetry={() => setReloadKey((k) => k + 1)}
+              onBarClick={({ from, to }) => router.push(`/transactions?from=${from}&to=${to}`)}
+
             />
           </div>
         </section>

@@ -15,7 +15,6 @@ export async function GET(request) {
     const hours = searchParams.get("timeFrom");
     const range = hours?Number(hours):{ from: fromParam, to: toParam };
 
-
     const events = await getEvents({ tenant, range, page, pageSize, status, event, q });
     return NextResponse.json(events);
   } catch (error) {

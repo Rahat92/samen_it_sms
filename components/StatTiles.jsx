@@ -32,7 +32,7 @@ export default function StatTiles({ t, stats }) {
       <Link className={statLink} href="/transactions">
         <span className={`${badge} ${tone.blue}`}><Icon name="tx" /></span>
         <small className={label}>Total Emails</small>
-        <b className={value}>{stats.total}</b>
+        <b className={value}>{stats.failed ?? 0}</b>
       </Link>
 
       <Link className={statLink} href="/transactions?status=Sent">

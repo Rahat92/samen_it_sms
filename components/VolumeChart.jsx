@@ -301,7 +301,7 @@ export default function VolumeChart({
                 {sent.map((o, k) => {
                   const b = bad[k];
                   const a = start + k * size;
-                  const title = `${slotLabel(a)}: ${o} sent, ${b} failed or delayed`;
+                  const title = `${slotLabel(a)}`;
                   const clickable = !!onBarClick && o + b > 0;
                   // "to" is inclusive on the server (lte), so stop 1 ms before the next slot
                   const pick = () => onBarClick({ from: a, to: a + size - 1 });

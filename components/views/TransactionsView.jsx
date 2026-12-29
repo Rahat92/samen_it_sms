@@ -87,7 +87,7 @@ export default function TransactionsView({ currentUser }) {
         <div className="chips" role="group" aria-label="Status">
           {STATUSES.map((s) => (
             <button key={s} className="chip" aria-pressed={status === s} onClick={() => setParam("status", s, "All")}>
-              {s === "Held" ? "Pending" : s}
+              {s === "Held" ? "On Hold" : s}
             </button>
           ))}
         </div>

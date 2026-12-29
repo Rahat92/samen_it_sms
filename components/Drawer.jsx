@@ -96,7 +96,7 @@ function CopyButton({ text, label }) {
 }
 
 export default function Drawer() {
-  const { selectedId, closeEvent, isBlocked, addBlock, toast, copy, rows } = useDashboard();
+  const { selectedId, closeEvent, isBlocked, addBlock, toast, copy, rows, tenants } = useDashboard();
   const closeRef = useRef(null);
   const row = rows.find((r) => r.id === selectedId);
 
@@ -113,7 +113,7 @@ export default function Drawer() {
   const cat = row.cat ? CATS[row.cat] : null;
   // Falls back instead of crashing when no tenant domain matches the sender.
   const tenant =
-    Object.values(TENANTS).find((item) => row.fromAddress?.includes(item.domain))?.name ?? "Unknown";
+    Object.values(tenants).find((item) => row.fromAddress?.includes(item.domain))?.name ?? "Unknown";
   const blocked = isBlocked(row.toAddress);
   const smtp = cat ? cat.smtp : row.details;
 

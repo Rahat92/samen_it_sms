@@ -59,8 +59,8 @@ function SkeletonBars({ n }) {
 function ChartHeader({ subtitle = "" }) {
   return (
     <>
-      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Email volume</h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400">Sent versus failed or delayed{subtitle}</p>
+      <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Email Traffic Overview</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">Volume and Delivery Status{subtitle}</p>
     </>
   );
 }

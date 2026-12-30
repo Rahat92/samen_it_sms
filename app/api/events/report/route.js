@@ -1,17 +1,14 @@
 import { getSession } from "@/lib/session";
 import { buildCsv, buildPdf } from "@/lib/report";
 import { getEvents } from "@/lib/queries";
-// jsPDF needs the Node runtime (not edge) and the report must never be cached
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// No cap: export every matching message. (2147483647 = the largest value Postgres accepts for LIMIT.)
 const NO_LIMIT = 2147483647;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const bad = (message, status = 400) => Response.json({ error: message }, { status });
 
-// GET /api/events/report?format=csv|pdf&status=&event=&q=&tenant=&range=24&from=YYYY-MM-DD&to=YYYY-MM-DD
 export async function GET(request) {
     const session = await getSession();
     if (!session) return bad("Unauthorized", 401);
@@ -22,14 +19,12 @@ export async function GET(request) {
         const format = (searchParams.get("format") ?? "csv").toLowerCase();
         if (!["csv", "pdf"].includes(format)) return bad("format must be 'csv' or 'pdf'");
 
-        // Regular users can only export their own tenant; admins can pick any
         const isAdmin = ["ADMIN", "SUPERADMIN"].includes(session.role);
         const tenant = isAdmin
             ? searchParams.get("tenant") || "all"
             : session.domain ?? session.email?.split("@")[1];
         if (!tenant) return bad("Forbidden", 403);
 
-        // Custom date range wins over "last N hours", same as getEvents
         const from = searchParams.get("from");
         const to = searchParams.get("to");
         let range;

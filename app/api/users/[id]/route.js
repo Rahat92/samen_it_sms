@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 import { generatePassword } from "@/lib/password";
 import { sendPasswordResetEmail } from "@/lib/mailer";
 
-const ROLES = ["SUPERADMIN", "ADMIN", "USER"];
+const ROLES = ["SUPERADMIN", "ADMIN", "USER", "HubAdmin"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
 
@@ -21,16 +21,9 @@ const UPLOAD_DIR = path.join(process.cwd(), "public", "users");
 const photoFile = (p) => (typeof p === "string" && /^\/users\/[\w-]+\.(jpg|png|webp)$/.test(p) ? path.join(UPLOAD_DIR, path.basename(p)) : null);
 const removeFile = (p) => { const f = photoFile(p); return f ? fs.unlink(f).catch(() => {}) : Promise.resolve(); };
 
-// PATCH /api/users/:id
-// Any of: { name, email, domain, role, isActive, password, generatePassword, sendEmail, removePhoto }
-// Only the fields that are sent are changed. Send JSON, or multipart form data when changing the photo:
-//   FormData: "changes" = the JSON above, "photo" = the image file.
-//   password          -> new password (min 8); emailed only when sendEmail === true
-//   generatePassword  -> server creates a random one and always emails it
 export async function PATCH(request, { params }) {
     const { response } = await requireRole("ADMIN");
     if (response) return response;
-
     const { id } = await params;
     const userId = Number(id);
     if (!Number.isInteger(userId)) return bad("Invalid id");
@@ -220,7 +213,7 @@ export async function PUT(request, { params }) {
       );
     }
 
-    if (!["ADMIN", "USER"].includes(role)) {
+    if (!["ADMIN", "USER", "HubAdmin"].includes(role)) {
       return NextResponse.json(
         { error: "Invalid role" },
         { status: 400 }

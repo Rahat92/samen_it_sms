@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/format";
 const ROLES = {
     SUPERADMIN: { label: "Super admin", tone: "danger" },
     ADMIN: { label: "Admin", tone: "warning" },
+    HubAdmin: { label: "Hub Admin", tone: "warning" },
     USER: { label: "User", tone: "muted" },
 };
 

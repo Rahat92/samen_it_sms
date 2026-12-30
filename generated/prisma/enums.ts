@@ -11,6 +11,7 @@
 
 export const Role = {
   SUPERADMIN: 'SUPERADMIN',
+  HubAdmin: 'HubAdmin',
   ADMIN: 'ADMIN',
   USER: 'USER'
 } as const
